@@ -211,7 +211,10 @@ case "$cmd" in
           if [ $cmd = run ]; then take /tmp/godot_mac_window.lock && { RUNLOCK=/tmp/godot_mac_window.lock; on=mac; } || { rm -rf $SLOT; SLOT=""; }; else on=mac; fi
         fi
       fi
-      if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = all ] || echo "; mode all would use the Mac now if it has room"))..."; mstat wait deck $cmd; }; sleep 2; n=$((n+1)); fi
+      if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = all ] || echo "; mode all would use the Mac now if it has room"))..."; mstat wait deck $cmd; }
+        # Every 30 s: a Deck that went to sleep or was undocked while we wait sends the run to the Mac, not forever.
+        if [ $((n % 15)) -eq 14 ] && ! deck_ok; then echo "[godot.sh] Steam Deck went away: running on the Mac."; mstat run mac $cmd; mac_$cmd "$@"; exit; fi
+        sleep 2; n=$((n+1)); fi
     done
     if [ $on = mac ]; then echo "[godot.sh] running on: Mac (mode $m)"; mstat run mac $cmd; mac_$cmd "$@"; exit; fi
     echo "[godot.sh] running on: Steam Deck (mode $m)"; mstat run deck $cmd
@@ -243,7 +246,7 @@ case "$cmd" in
       *) echo "usage: tools/godot.sh mode deck|mix|all"; exit 1 ;;
     esac ;;
   play) "$G" --path "$ROOT" --screen "${GODOT_SCREEN:-1}" "$@" ;;
-  deck-reserve) h=${1:-3}; echo $(( $(date +%s) + h*3600 )) > $RESERVE; echo "Steam Deck reserved for ${h} h. Headless runs go to the Mac; windowed runs wait." ;;
+  deck-reserve) h=${1:-3}; secs=${$(( h*3600 ))%.*}; echo $(( $(date +%s) + secs )) > $RESERVE; echo "Steam Deck reserved for ${h} h. Headless runs go to the Mac; windowed runs wait." ;;
   deck-release) rm -f $RESERVE; echo "Steam Deck released." ;;
   deck-status) ~/.claude/skills/deck/deck_status.sh ;;
   "") echo "usage: tools/godot.sh import|check|run|headless|play|mode|doctor|deck-reserve|deck-release|deck-status|<godot args>"; exit 1 ;;
