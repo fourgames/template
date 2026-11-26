@@ -88,7 +88,7 @@ fits() {
 }
 # grab <slot prefix> <max> <deck|mac>: take a slot and keep it only if the game fits.
 grab() {
-  trytake $1 $2 || return 1; est_mb > $SLOT/est; dur_s $3 > $SLOT/dur
+  trytake $1 $2 || return 1; est_mb > $SLOT/est; dur_s $3 > $SLOT/dur; echo ${ROOT:t} > $SLOT/repo
   local free; if [ $3 = deck ]; then free=$(deck_free_mb); else free=$(mac_free_mb); fi
   [ -n "$free" ] && fits $1 $free && return 0
   rm -rf $SLOT; SLOT=""; return 1
