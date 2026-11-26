@@ -40,7 +40,10 @@ dssh() { ssh "${SSHO[@]}" "$DECK" "$@"; }
 SLOT=""; RUNLOCK=""; SYNCLOCK=""; SNAP=""; P=/tmp/godot_$NAME
 cleanup() {
   [ -n "$SLOT" ] && rm -rf "$SLOT"; [ -n "$RUNLOCK" ] && rm -rf "$RUNLOCK"; [ -n "$SYNCLOCK" ] && rm -rf "$SYNCLOCK"
-  [ -n "$SNAP" ] && dssh "rm -rf $SNAP" 2>/dev/null; type deck_status_done >/dev/null && deck_status_done
+  # A run stopped on the Mac (Ctrl-C, a tool timeout) leaves its game going on the Deck (ssh has no tty to hang up):
+  # stop every Deck process working in this run's snapshot, then remove it.
+  # (cwd links show the real SD-card path, so compare against the resolved snapshot path.)
+  [ -n "$SNAP" ] && dssh "S=\$(readlink -f $SNAP) && [ -n \"\$S\" ] && for c in /proc/[0-9]*/cwd; do case \"\$(readlink \$c 2>/dev/null)\" in \"\$S\"|\"\$S\"/*) p=\${c#/proc/}; kill \${p%/cwd} 2>/dev/null;; esac; done; rm -rf $SNAP" 2>/dev/null; type deck_status_done >/dev/null && deck_status_done
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
@@ -109,7 +112,9 @@ deck_sync() {  # rsync to the Deck under this repo's sync lock; re-import there 
 }
 deck_snapshot() {
   SNAP=$DHOME/snaps/$(date +%s)-$$
-  dssh "mkdir -p $DHOME/snaps && cp -al $DHOME/repo $SNAP" || return 1
+  # Snapshots started over 3 h ago (the epoch in their name; cp -a keeps the repo's old mtime) are leftovers of runs
+  # killed outright, with no cleanup; no run lasts that long.
+  dssh "mkdir -p $DHOME/snaps && for d in $DHOME/snaps/*; do t=\${d##*/}; [ \"\${t%%-*}\" -lt \$(( \$(date +%s) - 10800 )) ] 2>/dev/null && rm -rf \"\$d\"; done; cp -al $DHOME/repo $SNAP" || return 1
   rm -rf "$SYNCLOCK"; SYNCLOCK=""
 }
 deck_game() {  # deck_game run|headless <scene> [args...]
