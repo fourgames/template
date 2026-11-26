@@ -1,0 +1,2 @@
+## Test runs go to the Steam Deck
+Run Godot through `tools/godot.sh` (`check`, `headless <scene|-s script>`, `run <scene>` only for screenshots/visuals, always with `--quit-after`), never the Godot binary directly: it runs on the docked Steam Deck so the Mac gets no game windows, falls back to the Mac when the Deck is off, and copies outputs written under /tmp or a scratchpad back. `tools/godot.sh play` is for the user's own playtests on the Mac. If runs keep landing on the Mac, `tools/godot.sh doctor` says what's wrong and how to fix it. Status: `/deck`.
