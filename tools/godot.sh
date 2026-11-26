@@ -251,7 +251,13 @@ case "$cmd" in
       *) echo "usage: tools/godot.sh mode deck|mix|all"; exit 1 ;;
     esac ;;
   play) "$G" --path "$ROOT" --screen "${GODOT_SCREEN:-1}" "$@" ;;
-  deck-reserve) h=${1:-3}; secs=${$(( h*3600 ))%.*}; echo $(( $(date +%s) + secs )) > $RESERVE; echo "Steam Deck reserved for ${h} h. Headless runs go to the Mac; windowed runs wait." ;;
+  deck-reserve) h=${1:-3}; secs=${$(( h*3600 ))%.*}; echo $(( $(date +%s) + secs )) > $RESERVE; echo "Steam Deck reserved for ${h} h. Headless runs go to the Mac; windowed runs wait."
+    # Runs already going on the Deck (any repo) would skew the first measurements: return once they have finished.
+    while :; do
+      live=0; for d in /tmp/deck_slot.*(N); do kill -0 "$(cat $d/pid 2>/dev/null)" 2>/dev/null && live=$((live+1)); done
+      [ $live -eq 0 ] && { echo "No other runs on the Deck: profile away."; break; }
+      echo "waiting for $live run(s) already on the Deck to finish..."; sleep 5
+    done ;;
   deck-release) rm -f $RESERVE; echo "Steam Deck released." ;;
   deck-status) ~/.claude/skills/deck/deck_status.sh ;;
   "") echo "usage: tools/godot.sh import|check|run|headless|play|mode|doctor|deck-reserve|deck-release|deck-status|<godot args>"; exit 1 ;;
