@@ -54,6 +54,12 @@ take() {  # mkdir-lock owned by this shell's pid; dead owners' locks are freed
   return 1
 }
 trytake() { local i; for i in {1..$2}; do take $1.$i && { SLOT=$1.$i; return 0; }; done; return 1; }
+# Mac game windows: up to 4 at once, each in its own tile of the second display so none covers another (macOS freezes
+# a covered game window). Shared with every repo (Digging-A-Hole-In-A-Sandbox's tools/godot.sh uses the same lock
+# names and places). Tile i -> MAC_TILES[i]; GODOT_POSITION overrides the place.
+MAC_TILES=(6840,2050 5540,2050 6840,1300 5540,1300); WIN=/tmp/godot_mac_tile
+wintry() { local i; for i in {1..${#MAC_TILES}}; do take $WIN.$i && { RUNLOCK=$WIN.$i; return 0; }; done; return 1; }
+winlock() { local n=0; until wintry; do [ $n -eq 0 ] && echo "waiting: all ${#MAC_TILES} game window spots on the Mac are in use..."; sleep 2; n=$((n+1)); done; }
 reserved() { [ -f $RESERVE ] && [ "$(cat $RESERVE 2>/dev/null)" -gt "$(date +%s)" ] 2>/dev/null; }
 run_mode() { local m=${DECK_MODE:-$(cat "$MODEFILE" 2>/dev/null)}; case $m in deck|mix|all) echo $m ;; *) echo mix ;; esac; }
 mstat() { type deck_status_run >/dev/null && deck_status_$1 "$2" "$NAME" "$3" "$4"; }
@@ -177,9 +183,12 @@ mac_learn() {  # mac_learn <godot pid>: waits for it, then learns; returns its e
   return $rc
 }
 mac_run() {
+  # A window needs a free tile (the Deck-unreachable path comes here without one and waits for it).
+  [ -z "$RUNLOCK" ] && winlock
   local scene="$1"; shift
   local front=$(lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null | sed -E 's/.*="?([^"]*)"?/\1/')
-  "$G" --path "$ROOT" --windowed --always-on-top --resolution 1280x720 --screen "${GODOT_SCREEN:-1}" "$scene" "$@" &
+  "$G" --path "$ROOT" --windowed --always-on-top --resolution 1280x720 --screen "${GODOT_SCREEN:-1}" \
+    --position "${GODOT_POSITION:-${MAC_TILES[${RUNLOCK##*.}]}}" "$scene" "$@" &
   local gpid=$!
   if [ -n "$front" ] && [ "$front" != "org.godotengine.godot" ]; then
     ( for i in {1..30}; do sleep 0.3; [ "$(lsappinfo info -only bundleid "$(lsappinfo front)" | sed -E 's/.*="?([^"]*)"?/\1/')" = "$front" ] || open -b "$front"; done ) &
@@ -213,7 +222,7 @@ case "$cmd" in
       elif [ $cmd = headless ]; then on=mac; fi
       if [ -z "$on" ] && { [ $m = all ] || { [ $m = mix ] && [ $cmd = headless ]; }; }; then
         if grab /tmp/godot_mac_slot $MAC_MAX mac; then
-          if [ $cmd = run ]; then take /tmp/godot_mac_window.lock && { RUNLOCK=/tmp/godot_mac_window.lock; on=mac; } || { rm -rf $SLOT; SLOT=""; }; else on=mac; fi
+          if [ $cmd = run ]; then wintry && on=mac || { rm -rf $SLOT; SLOT=""; }; else on=mac; fi
         fi
       fi
       if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = all ] || echo "; mode all would use the Mac now if it has room"))..."; mstat wait deck $cmd "deck$({ [ $m = all ] || { [ $m = mix ] && [ $cmd = headless ]; }; } && echo ' mac')"; }
