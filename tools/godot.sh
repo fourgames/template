@@ -56,7 +56,7 @@ take() {  # mkdir-lock owned by this shell's pid; dead owners' locks are freed
 trytake() { local i; for i in {1..$2}; do take $1.$i && { SLOT=$1.$i; return 0; }; done; return 1; }
 reserved() { [ -f $RESERVE ] && [ "$(cat $RESERVE 2>/dev/null)" -gt "$(date +%s)" ] 2>/dev/null; }
 run_mode() { local m=${DECK_MODE:-$(cat "$MODEFILE" 2>/dev/null)}; case $m in deck|mix|all) echo $m ;; *) echo mix ;; esac; }
-mstat() { type deck_status_run >/dev/null && deck_status_$1 "$2" "$NAME" "$3"; }
+mstat() { type deck_status_run >/dev/null && deck_status_$1 "$2" "$NAME" "$3" "$4"; }
 
 # ---------- how many games fit: measured, not fixed ----------
 # A run starts when the machine's free memory, minus what runs that just started will still take, leaves room for this
@@ -216,7 +216,7 @@ case "$cmd" in
           if [ $cmd = run ]; then take /tmp/godot_mac_window.lock && { RUNLOCK=/tmp/godot_mac_window.lock; on=mac; } || { rm -rf $SLOT; SLOT=""; }; else on=mac; fi
         fi
       fi
-      if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = all ] || echo "; mode all would use the Mac now if it has room"))..."; mstat wait deck $cmd; }
+      if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = all ] || echo "; mode all would use the Mac now if it has room"))..."; mstat wait deck $cmd "deck$({ [ $m = all ] || { [ $m = mix ] && [ $cmd = headless ]; }; } && echo ' mac')"; }
         # Every 30 s: a Deck that went to sleep or was undocked while we wait sends the run to the Mac, not forever.
         if [ $((n % 15)) -eq 14 ] && ! deck_ok; then echo "[godot.sh] Steam Deck went away: running on the Mac."; mstat run mac $cmd; mac_$cmd "$@"; exit; fi
         sleep 2; n=$((n+1)); fi
