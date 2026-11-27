@@ -20,7 +20,8 @@
 # there is copied back. Windowed runs render on the Deck's GPU in gamescope's headless backend (nothing on its screen,
 # screenshots work). Output and exit code come back as usual. If the Deck doesn't answer in 4 s, runs go to the Mac.
 # DECK_ON_MAC=1 forces the Mac for one call, DECK_MODE=deck|mix|all the mode; DECK_TIMEOUT (default 900 s) kills a stuck Deck run; always --quit-after.
-# How many games run at once is measured, not fixed: see "how many games fit" below. 1 windowed game per machine.
+# How many games run at once is measured, not fixed: see "how many games fit" below. Game windows on the Mac: up to 4,
+# one per shared screen tile; on the Deck windowed runs draw off-screen, so memory alone decides there.
 # Live status: /deck, or ~/.claude/skills/deck/deck_status.sh.
 setopt no_nomatch
 G="${GODOT_MAC:-$HOME/Library/Application Support/Steam/steamapps/common/Godot Engine/Godot.app/Contents/MacOS/Godot}"
@@ -217,7 +218,8 @@ case "$cmd" in
     while [ -z "$on" ]; do
       if ! reserved; then
         if grab /tmp/deck_slot $DECK_MAX deck; then
-          if [ $cmd = run ]; then take /tmp/deck_window.lock && { RUNLOCK=/tmp/deck_window.lock; on=deck; } || { rm -rf $SLOT; SLOT=""; }; else on=deck; fi
+          # Windowed runs draw off-screen on the Deck (gamescope's headless backend): memory alone decides, as for headless.
+          on=deck
         fi
       elif [ $cmd = headless ]; then on=mac; fi
       if [ -z "$on" ] && { [ $m = all ] || { [ $m = mix ] && [ $cmd = headless ]; }; }; then
