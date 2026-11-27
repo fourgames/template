@@ -60,6 +60,11 @@ trytake() { local i; for i in {1..$2}; do take $1.$i && { SLOT=$1.$i; return 0; 
 # names and places). Tile i -> MAC_TILES[i]; GODOT_POSITION overrides the place.
 MAC_TILES=(6840,2050 5540,2050 6840,1300 5540,1300); WIN=/tmp/godot_mac_tile
 wintry() { local i; for i in {1..${#MAC_TILES}}; do take $WIN.$i && { RUNLOCK=$WIN.$i; return 0; }; done; return 1; }
+# macslot: wait for a Mac game slot the game fits in (grab: RAM as fits() counts it), for runs that go straight to the
+# Mac (DECK_ON_MAC, the Deck unreachable). While it waits it is queued for the Mac alone, so /deck and the band show it.
+macslot() { local n=0; until grab /tmp/godot_mac_slot $MAC_MAX mac; do
+    [ $n -eq 0 ] && { echo "waiting for room on the Mac (memory or $MAC_MAX games)..."; mstat wait mac $cmd mac; }; sleep 2; n=$((n+1)); done
+  [ $n -gt 0 ] && mstat run mac $cmd; true; }
 winlock() { local n=0; until wintry; do [ $n -eq 0 ] && echo "waiting: all ${#MAC_TILES} game window spots on the Mac are in use..."; sleep 2; n=$((n+1)); done; }
 reserved() { [ -f $RESERVE ] && [ "$(cat $RESERVE 2>/dev/null)" -gt "$(date +%s)" ] 2>/dev/null; }
 run_mode() { local m=${DECK_MODE:-$(cat "$MODEFILE" 2>/dev/null)}; case $m in deck|mix|all) echo $m ;; *) echo mix ;; esac; }
@@ -184,8 +189,9 @@ mac_learn() {  # mac_learn <godot pid>: waits for it, then learns; returns its e
   return $rc
 }
 mac_run() {
-  # A window needs a free tile (the Deck-unreachable path comes here without one and waits for it).
-  [ -z "$RUNLOCK" ] && winlock
+  # A game needs a Mac slot it fits in, then a window tile (lock order everywhere: slot first); the Deck-unreachable
+  # path comes here without either and waits for them.
+  [ -z "$SLOT" ] && macslot; [ -z "$RUNLOCK" ] && winlock
   local scene="$1"; shift
   local front=$(lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null | sed -E 's/.*="?([^"]*)"?/\1/')
   "$G" --path "$ROOT" --windowed --always-on-top --resolution 1280x720 --screen "${GODOT_SCREEN:-1}" \
@@ -196,7 +202,7 @@ mac_run() {
   fi
   mac_learn $gpid
 }
-mac_headless() { local scene="$1"; shift; "$G" --headless --path "$ROOT" "$scene" "$@" & mac_learn $!; }
+mac_headless() { [ -z "$SLOT" ] && macslot; local scene="$1"; shift; "$G" --headless --path "$ROOT" "$scene" "$@" & mac_learn $!; }
 mac_import() { "$G" --headless --path "$ROOT" --import 2>&1 | grep -vE "^\s*$|Godot Engine v|^--- Debug"; }
 mac_check()  { "$G" --headless --path "$ROOT" --import 2>&1 | grep -E "ERROR|SCRIPT ERROR|Parse Error|WARNING: .*\.gd" | grep -v "addons/" | head -80; echo "check done"; }
 deck_ok() { [ -z "$DECK_ON_MAC" ] && dssh true 2>/dev/null; }
