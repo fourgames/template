@@ -8,8 +8,11 @@
 #                                         after --, e.g. tools/godot.sh run res://main.tscn -- --quit-after=6
 #   tools/godot.sh headless <scene|-s script> [args...]   same, without a window
 #   tools/godot.sh play [args...]         start the game for the user to playtest, ON THE MAC
-#   tools/godot.sh mode [deck|mix|all]    where runs go: deck = only the Deck (wait for it); mix (default) = the Deck
-#                                         first, headless runs overflow to the Mac; all = whichever machine is free.
+#   tools/godot.sh mode [deck|slow|fast|mac] where runs go: deck = only the Deck (wait for it); slow (default) = the
+#                                         Deck first, headless runs overflow to the Mac; fast = whichever machine is
+#                                         free, game windows on the Mac too; mac = only the Mac, the Deck is never
+#                                         touched (you are playing on it). slow/fast is throughput, not one run's
+#                                         speed: fast starts more at once. The old names mix/all still work.
 #                                         Stored in ~/.claude/deck/mode (all repos) unless tools/.godot_mode exists.
 #   tools/godot.sh doctor                checks the Deck link (Godot version, templates, a test run) and says how to fix
 #   tools/godot.sh deck-reserve [hours] / deck-release / deck-status
@@ -19,7 +22,7 @@
 # snapshot, Mac paths in args (/tmp, /private/tmp, /var/folders, /Users/...) are mapped and every file a run writes
 # there is copied back. Windowed runs render on the Deck's GPU in gamescope's headless backend (nothing on its screen,
 # screenshots work). Output and exit code come back as usual. If the Deck doesn't answer in 4 s, runs go to the Mac.
-# DECK_ON_MAC=1 forces the Mac for one call, DECK_MODE=deck|mix|all the mode; DECK_TIMEOUT (default 900 s) kills a stuck Deck run; always --quit-after.
+# DECK_ON_MAC=1 forces the Mac for one call, DECK_MODE=deck|slow|fast|mac the mode; DECK_TIMEOUT (default 900 s) kills a stuck Deck run; always --quit-after.
 # How many games run at once is measured, not fixed: see "how many games fit" below. Game windows on the Mac: up to 4,
 # one per shared screen tile; on the Deck windowed runs draw off-screen, so memory alone decides there.
 # Live status: /deck, or ~/.claude/skills/deck/deck_status.sh.
@@ -67,7 +70,7 @@ macslot() { local n=0; until grab /tmp/godot_mac_slot $MAC_MAX mac; do
   [ $n -gt 0 ] && mstat run mac $cmd; true; }
 winlock() { local n=0; until wintry; do [ $n -eq 0 ] && echo "waiting: all ${#MAC_TILES} game window spots on the Mac are in use..."; sleep 2; n=$((n+1)); done; }
 reserved() { [ -f $RESERVE ] && [ "$(cat $RESERVE 2>/dev/null)" -gt "$(date +%s)" ] 2>/dev/null; }
-run_mode() { local m=${DECK_MODE:-$(cat "$MODEFILE" 2>/dev/null)}; case $m in deck|mix|all) echo $m ;; *) echo mix ;; esac; }
+run_mode() { local m=${DECK_MODE:-$(cat "$MODEFILE" 2>/dev/null)}; case $m in mix) echo slow ;; all) echo fast ;; deck|slow|fast|mac) echo $m ;; *) echo slow ;; esac; }
 mstat() { type deck_status_run >/dev/null && deck_status_$1 "$2" "$NAME" "$3" "$4"; }
 
 # ---------- how many games fit: measured, not fixed ----------
@@ -205,7 +208,7 @@ mac_run() {
 mac_headless() { [ -z "$SLOT" ] && macslot; local scene="$1"; shift; "$G" --headless --path "$ROOT" "$scene" "$@" & mac_learn $!; }
 mac_import() { "$G" --headless --path "$ROOT" --import 2>&1 | grep -vE "^\s*$|Godot Engine v|^--- Debug"; }
 mac_check()  { "$G" --headless --path "$ROOT" --import 2>&1 | grep -E "ERROR|SCRIPT ERROR|Parse Error|WARNING: .*\.gd" | grep -v "addons/" | head -80; echo "check done"; }
-deck_ok() { [ -z "$DECK_ON_MAC" ] && dssh true 2>/dev/null; }
+deck_ok() { [ -z "$DECK_ON_MAC" ] && [ "$(run_mode)" != mac ] && dssh true 2>/dev/null; }
 
 cmd="$1"; [ $# -gt 0 ] && shift
 case "$cmd" in
@@ -219,6 +222,8 @@ case "$cmd" in
   run|headless)
     [[ "$1" == *.tscn ]] && LEARN=1
     m=$(run_mode)
+    # mode mac: the Deck is the user's right now (playing on it) - nothing is synced or started there.
+    if [ $m = mac ]; then echo "[godot.sh] running on: Mac (mode mac)"; mstat run mac $cmd; mac_$cmd "$@"; exit; fi
     if ! deck_ok; then echo "[godot.sh] Steam Deck not reachable ($DECK): running on the Mac."; mstat run mac $cmd; mac_$cmd "$@"; exit; fi
     n=0; on=""
     while [ -z "$on" ]; do
@@ -228,12 +233,12 @@ case "$cmd" in
           on=deck
         fi
       elif [ $cmd = headless ]; then on=mac; fi
-      if [ -z "$on" ] && { [ $m = all ] || { [ $m = mix ] && [ $cmd = headless ]; }; }; then
+      if [ -z "$on" ] && { [ $m = fast ] || { [ $m = slow ] && [ $cmd = headless ]; }; }; then
         if grab /tmp/godot_mac_slot $MAC_MAX mac; then
           if [ $cmd = run ]; then wintry && on=mac || { rm -rf $SLOT; SLOT=""; }; else on=mac; fi
         fi
       fi
-      if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = all ] || echo "; mode all would use the Mac now if it has room"))..."; mstat wait deck $cmd "deck$({ [ $m = all ] || { [ $m = mix ] && [ $cmd = headless ]; }; } && echo ' mac')"; }
+      if [ -z "$on" ]; then [ $n -eq 0 ] && { w=$(deck_wait_s); echo "waiting for the Deck${w:+: about $(( (w + 59) / 60 )) min} (mode $m$([ $m = fast ] || echo "; mode fast would use the Mac now if it has room"))..."; mstat wait deck $cmd "deck$({ [ $m = fast ] || { [ $m = slow ] && [ $cmd = headless ]; }; } && echo ' mac')"; }
         # Every 30 s: a Deck that went to sleep or was undocked while we wait sends the run to the Mac, not forever.
         if [ $((n % 15)) -eq 14 ] && ! deck_ok; then echo "[godot.sh] Steam Deck went away: running on the Mac."; mstat run mac $cmd; mac_$cmd "$@"; exit; fi
         sleep 2; n=$((n+1)); fi
@@ -263,9 +268,11 @@ case "$cmd" in
     [ -f ~/.claude/deck/est/$NAME.mb ] && ok "learned size: $(cat ~/.claude/deck/est/$NAME.mb) MB per game" || echo "  INFO  size not learned yet (5 GB guess until a game scene runs)"
     [ -z "$FAILED" ] && echo "all good" || exit 1 ;;
   mode) case "$1" in
-      deck|mix|all) mkdir -p ~/.claude/deck; echo $1 > "$MODEFILE"; echo "test-run mode: $1 ($MODEFILE)" ;;
+      deck|slow|fast|mac|mix|all) mkdir -p ~/.claude/deck   # mix/all are the old names for slow/fast
+        nm=$1; [ $nm = mix ] && nm=slow; [ $nm = all ] && nm=fast
+        echo $nm > "$MODEFILE"; echo "test-run mode: $nm ($MODEFILE)" ;;
       "") echo "test-run mode: $(run_mode)" ;;
-      *) echo "usage: tools/godot.sh mode deck|mix|all"; exit 1 ;;
+      *) echo "usage: tools/godot.sh mode deck|slow|fast|mac"; exit 1 ;;
     esac ;;
   play) "$G" --path "$ROOT" --screen "${GODOT_SCREEN:-1}" "$@" ;;
   deck-reserve) h=${1:-3}; secs=${$(( h*3600 ))%.*}; echo $(( $(date +%s) + secs )) > $RESERVE; echo "Steam Deck reserved for ${h} h. Headless runs go to the Mac; windowed runs wait."
