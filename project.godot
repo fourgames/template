@@ -26,7 +26,7 @@ buses/default_bus_layout="uid://ci61fr1dqsshd"
 [autoload]
 
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
-ControllerIcons="*res://addons/controller_icons/ControllerIcons.gd"
+ControllerIcons="*uid://bkoh6nc478voj"
 Shaker="*res://addons/shaker/src/Shaker.gd"
 SignalManager="*uid://djm5fbcusol8f"
 DataManager="*uid://big0hyuv70jxs"
